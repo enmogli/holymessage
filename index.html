@@ -1,0 +1,500 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:sans-serif;display:flex;flex-direction:column;align-items:center;padding:1rem 0 1.5rem;background:transparent;}
+#canvas-wrapper{width:98%;max-width:920px;border-radius:12px 12px 0 0;overflow:hidden;}
+#mainCanvas{display:block;width:100%;}
+#panel{width:98%;max-width:920px;background:var(--panel-bg,#f5f8ff);border:0.5px solid var(--panel-border,#c8d8ec);border-top:3px solid var(--panel-accent,#5a9fd4);border-radius:0 0 12px 12px;padding:10px 14px;display:flex;flex-direction:column;gap:9px;transition:background 0.4s,border-color 0.4s;}
+#top-bar{display:flex;gap:10px;align-items:center;}
+#mode-select{font-size:13px;padding:5px 10px;border:0.5px solid var(--panel-border,#c8d8ec);border-radius:6px;background:var(--input-bg,#f8fbff);color:var(--text-color,#334);outline:none;cursor:pointer;}
+#mode-label{font-size:12px;color:var(--status-color,#99a);}
+#lines-editor{display:flex;flex-direction:column;gap:4px;}
+.line-row{display:flex;gap:6px;align-items:center;}
+.line-input{flex:1;font-size:20px;font-family:'Segoe Script','Brush Script MT',cursive;border:0.5px solid var(--input-border,#c0d0e8);border-radius:6px;padding:5px 10px;background:var(--input-bg,#f8fbff);color:var(--input-text,#2a4a6a);outline:none;transition:border-color 0.2s,background 0.2s;}
+.line-input:focus{border-color:var(--panel-accent,#5a9fd4);}
+.line-input.active-line{border-color:var(--panel-accent,#5a9fd4);background:var(--input-active,rgba(90,159,212,0.09));}
+.line-del{font-size:12px;color:#aaa;background:none;border:none;cursor:pointer;padding:4px 7px;}
+.line-del:hover{color:#c0392b;}
+#add-line-btn{font-size:12px;color:var(--panel-accent,#5a9fd4);background:none;border:0.5px dashed var(--panel-accent,#5a9fd4);border-radius:6px;padding:5px 12px;cursor:pointer;align-self:flex-start;}
+#toolbar{display:flex;gap:7px;align-items:center;flex-wrap:wrap;}
+.btn{font-size:12px;padding:5px 13px;border:0.5px solid var(--panel-border,#c8d8ec);border-radius:6px;background:transparent;color:var(--btn-color,#556);cursor:pointer;white-space:nowrap;}
+.btn:hover{background:var(--btn-hover,#e0ecf8);color:var(--btn-hover-text,#223);}
+.btn:disabled{opacity:0.4;cursor:not-allowed;}
+.btn.active{background:var(--btn-active-bg,#2a6aa0);color:var(--btn-active-text,#d8f0ff);border-color:var(--panel-accent,#5a9fd4);}
+#status{font-size:11px;color:var(--status-color,#99a);margin-left:auto;}
+#records-bar{width:98%;max-width:920px;margin-top:10px;display:flex;flex-direction:column;gap:5px;}
+.record-item{display:flex;align-items:center;gap:8px;background:var(--rec-bg,#f0f5ff);border:0.5px solid var(--panel-border,#c8d8ec);border-radius:8px;padding:6px 12px;cursor:pointer;}
+.record-item:hover{border-color:var(--panel-accent,#5a9fd4);}
+.record-item.playing{border-color:var(--panel-accent,#5a9fd4);}
+.rec-icon{font-size:11px;color:var(--panel-accent,#5a9fd4);min-width:20px;}
+.rec-text{flex:1;font-size:14px;color:var(--text-color,#334);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rec-meta{font-size:11px;color:var(--status-color,#99a);}
+.rec-del{font-size:11px;color:#ccc;background:none;border:none;cursor:pointer;padding:2px 6px;}
+.rec-del:hover{color:#c0392b;}
+#gif-progress{display:none;font-size:12px;color:var(--panel-accent,#5a9fd4);padding:2px 0;}
+</style></head><body>
+<div id="canvas-wrapper"><canvas id="mainCanvas"></canvas></div>
+<div id="panel">
+  <div id="top-bar">
+    <select id="mode-select">
+      <option value="lake">🌊 湖面倒影</option>
+      <option value="sky">☁️ 天空卷雲</option>
+      <option value="stone" selected>🪨 石刻銘文</option>
+    </select>
+    <span id="mode-label">文字永刻於石，千年不滅</span>
+  </div>
+  <div id="lines-editor">
+    <div class="line-row">
+      <input class="line-input" type="text" placeholder="在此書寫..." maxlength="30"/>
+      <button class="line-del">✕</button>
+    </div>
+  </div>
+  <button id="add-line-btn">＋ 新增行</button>
+  <div id="toolbar">
+    <button class="btn" id="btn-play">▶ 播放</button>
+    <button class="btn" id="btn-rec">● 錄製</button>
+    <button class="btn" id="btn-save">儲存</button>
+    <button class="btn" id="btn-gif">⬇ GIF</button>
+    <button class="btn" id="btn-clear">清除</button>
+    <span id="status">輸入文字，鑿刻入石</span>
+  </div>
+  <div id="gif-progress"></div>
+</div>
+<div id="records-bar">
+  <div style="font-size:12px;color:var(--status-color,#99a);padding:0 2px;margin-bottom:4px;">已儲存 / 錄製</div>
+  <div id="records-list"><div style="font-size:13px;color:#99a;padding:6px 2px;">尚無記錄</div></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.js"></script>
+<script>
+const canvas=document.getElementById('mainCanvas');
+const ctx=canvas.getContext('2d');
+const W=920,H=340;
+canvas.width=W;canvas.height=H;
+
+let mode='stone';
+let currentText='',nextText='',textAlpha=0,fadeState='idle',fadeProgress=0;
+const FADE_SPEED=0.028;
+const compBuf=new Uint8ClampedArray(W*H*4);
+const outImg=new ImageData(W,H);
+let lastTs=0;
+let basePixels=null,txtPixels=null;
+
+// ══════════════════════════════════════════════
+// STONE BASE — rich granite surface
+// ══════════════════════════════════════════════
+function buildBase(){
+  const bCv=document.createElement('canvas');bCv.width=W;bCv.height=H;
+  const bCtx=bCv.getContext('2d');
+  if(mode==='lake')buildLakeBase(bCtx);
+  else if(mode==='sky')buildSkyBase(bCtx);
+  else buildStoneBase(bCtx);
+  basePixels=bCtx.getImageData(0,0,W,H);
+}
+
+function buildStoneBase(c){
+  // Rich granite: warm grey with mineral variation
+  const g=c.createLinearGradient(0,0,W*0.6,H);
+  g.addColorStop(0,'#7a7268');g.addColorStop(0.3,'#6e6560');g.addColorStop(0.6,'#787068');g.addColorStop(1,'#6a6258');
+  c.fillStyle=g;c.fillRect(0,0,W,H);
+
+  // Mineral patches — feldspar, quartz, mica
+  const minerals=[
+    {x:W*0.12,y:H*0.2,rx:80,ry:40,rot:0.4,c:'rgba(200,190,175,0.12)'},
+    {x:W*0.55,y:H*0.6,rx:100,ry:50,rot:-0.3,c:'rgba(180,170,155,0.1)'},
+    {x:W*0.8,y:H*0.25,rx:70,ry:35,rot:0.8,c:'rgba(210,200,185,0.09)'},
+    {x:W*0.3,y:H*0.75,rx:90,ry:45,rot:-0.6,c:'rgba(160,155,145,0.11)'},
+    {x:W*0.65,y:H*0.15,rx:60,ry:30,rot:1.1,c:'rgba(195,185,170,0.08)'},
+  ];
+  for(const m of minerals){
+    c.save();c.translate(m.x,m.y);c.rotate(m.rot);
+    c.fillStyle=m.c;c.beginPath();c.ellipse(0,0,m.rx,m.ry,0,0,Math.PI*2);c.fill();c.restore();
+  }
+
+  // Fine granite grain — two sizes
+  for(let i=0;i<12000;i++){
+    const x=Math.random()*W,y=Math.random()*H,v=Math.random();
+    let col;
+    if(v<0.25)col='rgba(255,252,245,'+(0.04+Math.random()*0.09)+')'; // quartz white
+    else if(v<0.5)col='rgba(10,8,5,'+(0.05+Math.random()*0.10)+')';  // dark mica
+    else if(v<0.7)col='rgba(180,155,120,'+(0.03+Math.random()*0.07)+')'; // feldspar warm
+    else col='rgba(90,85,80,'+(0.04+Math.random()*0.06)+')';           // dark mineral
+    c.fillStyle=col;
+    const s=Math.random()<0.15?2:1;
+    c.fillRect(x,y,s,s);
+  }
+
+  // Horizontal stratification lines (sedimentary feel)
+  for(let i=0;i<14;i++){
+    const y=Math.random()*H,opa=0.04+Math.random()*0.06;
+    c.fillStyle='rgba(0,0,0,'+opa+')';c.fillRect(0,y,W,0.5+Math.random());
+    c.fillStyle='rgba(255,255,255,'+(opa*0.5)+')';c.fillRect(0,y+1,W,0.5);
+  }
+
+  // Natural cracks
+  c.save();
+  for(let i=0;i<5;i++){
+    let cx=Math.random()*W,cy=Math.random()*H;
+    c.beginPath();c.moveTo(cx,cy);
+    c.strokeStyle='rgba(0,0,0,'+(0.12+Math.random()*0.1)+')';c.lineWidth=0.4+Math.random()*0.5;
+    for(let s=0;s<10;s++){cx+=(Math.random()-0.5)*55;cy+=(Math.random()-0.5)*30;c.lineTo(cx,cy);}
+    c.stroke();
+    // highlight edge of crack
+    cx=Math.random()*W;cy=Math.random()*H;
+    c.beginPath();c.moveTo(cx,cy);
+    c.strokeStyle='rgba(255,255,255,0.06)';c.lineWidth=0.5;
+    for(let s=0;s<8;s++){cx+=(Math.random()-0.5)*50;cy+=(Math.random()-0.5)*28;c.lineTo(cx,cy);}
+    c.stroke();
+  }
+  c.restore();
+
+  // Ambient occlusion
+  const ao=c.createRadialGradient(W/2,H/2,H*0.15,W/2,H/2,W*0.75);
+  ao.addColorStop(0,'rgba(0,0,0,0)');ao.addColorStop(1,'rgba(0,0,0,0.42)');
+  c.fillStyle=ao;c.fillRect(0,0,W,H);
+
+  // Top light — overhead illumination
+  const topLight=c.createLinearGradient(0,0,0,H*0.4);
+  topLight.addColorStop(0,'rgba(255,248,235,0.10)');topLight.addColorStop(1,'rgba(255,248,235,0)');
+  c.fillStyle=topLight;c.fillRect(0,0,W,H);
+}
+
+// ══════════════════════════════════════════════
+// STONE TEXT — deep chisel carving
+// ══════════════════════════════════════════════
+// Key technique: we render the carved groove as a 3D bevel
+// Light comes from top-left. The groove has:
+//   - Very dark floor (deepest part, shadowed)
+//   - Dark shadow on bottom-right walls (away from light)
+//   - Bright highlight on top-left walls (catching light)
+//   - Subtle subsurface scatter (stone dust in groove)
+
+function buildStoneText(text){
+  txtCtx.clearRect(0,0,W,H);
+  if(!text){txtPixels=null;return;}
+
+  const ff=fs=>'700 '+fs+'px "Palatino Linotype","Book Antiqua",Palatino,Georgia,serif';
+  let fs=88;
+  txtCtx.font=ff(fs);
+  while(txtCtx.measureText(text).width>W*0.88&&fs>18){fs-=2;txtCtx.font=ff(fs);}
+
+  txtCtx.textAlign='center';txtCtx.textBaseline='middle';
+  const cx=W/2,cy=H/2;
+
+  // ── Step 1: deep dark floor of groove ──
+  // The carved-out interior is darker than stone (recessed = shadowed from above)
+  txtCtx.shadowColor='rgba(0,0,0,0)';txtCtx.shadowBlur=0;
+  // Wide spread dark — simulates deep shadow cast INTO the groove
+  txtCtx.fillStyle='rgba(8,6,4,0.95)';
+  txtCtx.fillText(text,cx,cy);
+
+  // ── Step 2: bottom-right shadow wall (away from light) ──
+  // Shifting the dark fill up-left makes the bottom-right appear darker
+  txtCtx.globalCompositeOperation='source-atop';
+  const DR=ctx.createLinearGradient(cx-100,cy-50,cx+100,cy+50);
+  DR.addColorStop(0,'rgba(5,4,3,0.0)');DR.addColorStop(1,'rgba(5,4,3,0.7)');
+  txtCtx.fillStyle=DR;txtCtx.fillText(text,cx+1.5,cy+1.5);
+  txtCtx.globalCompositeOperation='source-over';
+
+  // ── Step 3: groove shadow spread (penumbra) ──
+  // Soft dark halo around text = shadow cast by the raised stone edges
+  txtCtx.shadowColor='rgba(0,0,0,0.88)';
+  txtCtx.shadowBlur=6;txtCtx.shadowOffsetX=2;txtCtx.shadowOffsetY=3;
+  txtCtx.fillStyle='rgba(12,10,8,0.0)'; // transparent fill, only shadow matters
+  txtCtx.fillText(text,cx,cy);
+  txtCtx.shadowBlur=0;txtCtx.shadowOffsetX=0;txtCtx.shadowOffsetY=0;
+
+  // Re-draw dark floor on top of shadow spread
+  txtCtx.fillStyle='rgba(15,12,9,0.92)';
+  txtCtx.fillText(text,cx,cy);
+
+  // ── Step 4: stone dust / subsurface color in groove ──
+  // Real carvings have a slightly lighter, dusty tone at the very center
+  // Use a warm mid-grey overlay at reduced opacity
+  txtCtx.fillStyle='rgba(100,88,75,0.28)';
+  txtCtx.fillText(text,cx,cy);
+
+  // ── Step 5: top-left highlight (light catching cut edge) ──
+  // This is THE key to making it look carved — bright upper-left rim
+  txtCtx.fillStyle='rgba(235,218,195,0.82)';
+  txtCtx.fillText(text,cx-2,cy-2);
+
+  // ── Step 6: secondary inner highlight (bevelled inner wall) ──
+  txtCtx.fillStyle='rgba(210,195,175,0.45)';
+  txtCtx.fillText(text,cx-1,cy-1);
+
+  // ── Step 7: soften the very top highlight edge ──
+  // So highlight doesn't look like a pixel offset, but a true bevel
+  txtCtx.shadowColor='rgba(245,228,205,0.35)';
+  txtCtx.shadowBlur=2;
+  txtCtx.fillStyle='rgba(245,228,205,0.0)';
+  txtCtx.fillText(text,cx-1.5,cy-1.5);
+  txtCtx.shadowBlur=0;
+
+  // ── Step 8: outer ambient shadow around whole carving ──
+  // The raised stone around the carved text casts a shallow AO shadow
+  txtCtx.shadowColor='rgba(0,0,0,0.55)';
+  txtCtx.shadowBlur=12;txtCtx.shadowOffsetX=1;txtCtx.shadowOffsetY=1;
+  txtCtx.fillStyle='rgba(0,0,0,0)';
+  txtCtx.fillText(text,cx,cy);
+  txtCtx.shadowBlur=0;txtCtx.shadowOffsetX=0;txtCtx.shadowOffsetY=0;
+
+  txtPixels=txtCtx.getImageData(0,0,W,H);
+}
+
+// ══════════════════════════════════════════════
+// LAKE BASE & TEXT
+// ══════════════════════════════════════════════
+function buildLakeBase(c){
+  const g=c.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#a8e6f5');g.addColorStop(0.28,'#7dd4ec');g.addColorStop(0.65,'#42b6d8');g.addColorStop(1,'#1a92ba');
+  c.fillStyle=g;c.fillRect(0,0,W,H);
+  for(let i=0;i<20;i++){const y=5+i*(H/16),h=0.5+Math.random()*1.5,a=0.04+Math.random()*0.06;c.fillStyle='rgba(255,255,255,'+a+')';c.fillRect(0,y,W,h);}
+  const sc=c.createLinearGradient(0,0,W,0);sc.addColorStop(0,'rgba(255,255,220,0)');sc.addColorStop(0.47,'rgba(255,255,210,0)');sc.addColorStop(0.5,'rgba(255,255,200,0.2)');sc.addColorStop(0.53,'rgba(255,255,220,0)');sc.addColorStop(1,'rgba(255,255,220,0)');c.fillStyle=sc;c.fillRect(0,0,W,H);
+}
+function buildLakeText(text){
+  txtCtx.clearRect(0,0,W,H);if(!text){txtPixels=null;return;}
+  let fs=88;txtCtx.font='400 '+fs+'px "Segoe Script","Brush Script MT",cursive';
+  while(txtCtx.measureText(text).width>W*0.90&&fs>18){fs-=2;txtCtx.font='400 '+fs+'px "Segoe Script","Brush Script MT",cursive';}
+  txtCtx.textAlign='center';txtCtx.textBaseline='middle';
+  txtCtx.shadowColor='rgba(0,50,90,0.5)';txtCtx.shadowBlur=16;txtCtx.shadowOffsetY=3;
+  txtCtx.fillStyle='rgba(5,38,68,0.88)';txtCtx.fillText(text,W/2,H/2);
+  txtCtx.shadowBlur=5;txtCtx.shadowOffsetY=0;txtCtx.fillStyle='rgba(20,80,120,0.3)';txtCtx.fillText(text,W/2,H/2-1);
+  txtCtx.shadowBlur=0;txtPixels=txtCtx.getImageData(0,0,W,H);
+}
+
+// ══════════════════════════════════════════════
+// SKY BASE & TEXT
+// ══════════════════════════════════════════════
+function buildSkyBase(c){
+  const g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'#2260a8');g.addColorStop(0.38,'#3d82c8');g.addColorStop(0.72,'#6aaae0');g.addColorStop(1,'#a0ccf0');
+  c.fillStyle=g;c.fillRect(0,0,W,H);
+  const sun=c.createRadialGradient(W*0.82,H*0.08,0,W*0.82,H*0.08,W*0.45);sun.addColorStop(0,'rgba(255,255,220,0.22)');sun.addColorStop(1,'rgba(255,255,220,0)');c.fillStyle=sun;c.fillRect(0,0,W,H);
+  for(let i=0;i<22;i++){const x=Math.random()*W*1.2-W*0.1,y=18+Math.random()*H*0.5,len=30+Math.random()*140,a=0.1+Math.random()*0.13;const g2=c.createLinearGradient(x,y,x+len,y);g2.addColorStop(0,'rgba(255,255,255,0)');g2.addColorStop(0.2,'rgba(255,255,255,'+a+')');g2.addColorStop(0.8,'rgba(255,255,255,'+a+')');g2.addColorStop(1,'rgba(255,255,255,0)');c.strokeStyle=g2;c.lineWidth=0.7+Math.random()*0.7;c.beginPath();c.moveTo(x,y);c.lineTo(x+len,y+(Math.random()-0.5)*8);c.stroke();}
+}
+function buildSkyText(text){
+  txtCtx.clearRect(0,0,W,H);if(!text){txtPixels=null;return;}
+  const ff=fs=>'900 '+fs+'px "Arial Black",Impact,sans-serif';
+  const mCv=document.createElement('canvas');mCv.width=W;mCv.height=H;const mCtx=mCv.getContext('2d');
+  let fs=96;mCtx.font=ff(fs);while(mCtx.measureText(text).width>W*0.90&&fs>18){fs-=2;mCtx.font=ff(fs);}
+  mCtx.textAlign='center';mCtx.textBaseline='middle';mCtx.fillStyle='#000';mCtx.fillText(text,W/2,H/2);
+  const mask=mCtx.getImageData(0,0,W,H).data;
+  const passes=[[28,0.22],[18,0.32],[10,0.44],[5,0.60],[2,0.80]];
+  for(const[blur,alpha]of passes){txtCtx.shadowColor='rgba(255,255,255,1)';txtCtx.shadowBlur=blur;txtCtx.fillStyle='rgba(255,255,255,'+alpha+')';txtCtx.font=ff(fs);txtCtx.textAlign='center';txtCtx.textBaseline='middle';txtCtx.fillText(text,W/2,H/2);}
+  txtCtx.shadowBlur=0;
+  for(let y=0;y<H;y+=4)for(let x=0;x<W;x+=4){if(mask[(y*W+x)*4+3]>80&&Math.random()<0.20){const n=1+Math.floor(Math.random()*2);for(let s=0;s<n;s++){const angle=(Math.random()-0.5)*0.5,len=(10+Math.random()*30)*(fs/80);const ex=x+Math.cos(angle)*len,ey=y+Math.sin(angle)*len;const a=0.52+Math.random()*0.38;const lg=txtCtx.createLinearGradient(x,y,ex,ey);lg.addColorStop(0,'rgba(255,255,255,'+a+')');lg.addColorStop(1,'rgba(255,255,255,0)');txtCtx.strokeStyle=lg;txtCtx.lineWidth=0.4+Math.random()*0.9;txtCtx.lineCap='round';txtCtx.beginPath();txtCtx.moveTo(x,y);txtCtx.quadraticCurveTo((x+ex)/2+(Math.random()-0.5)*5,(y+ey)/2+(Math.random()-0.5)*4,ex,ey);txtCtx.stroke();}}}
+  txtCtx.shadowColor='rgba(255,255,255,0.9)';txtCtx.shadowBlur=3;txtCtx.fillStyle='rgba(255,255,255,0.96)';txtCtx.font=ff(fs);txtCtx.textAlign='center';txtCtx.textBaseline='middle';txtCtx.fillText(text,W/2,H/2);
+  txtCtx.shadowBlur=0;txtCtx.fillStyle='rgba(160,200,240,0.15)';txtCtx.fillText(text,W/2,H/2+fs*0.1);
+  txtPixels=txtCtx.getImageData(0,0,W,H);
+}
+
+const txtCv=document.createElement('canvas');txtCv.width=W;txtCv.height=H;
+const txtCtx=txtCv.getContext('2d');
+
+function buildTextLayer(text){
+  if(mode==='lake')buildLakeText(text);
+  else if(mode==='sky')buildSkyText(text);
+  else buildStoneText(text);
+}
+
+// ══════════════════════════════════════════════
+// FADE
+// ══════════════════════════════════════════════
+function requestFadeTo(t){
+  if(t===currentText&&fadeState==='idle')return;nextText=t;
+  if(fadeState==='idle'){if(!currentText){currentText=nextText;buildTextLayer(currentText);textAlpha=0;fadeState='in';fadeProgress=0;}else{fadeState='out';fadeProgress=0;}}
+}
+function tickFade(){
+  if(fadeState==='out'){fadeProgress+=FADE_SPEED;textAlpha=1-fadeProgress;if(fadeProgress>=1){textAlpha=0;currentText=nextText;buildTextLayer(currentText);if(mode==='lake')onLakeTextChanged();fadeState='in';fadeProgress=0;}}
+  else if(fadeState==='in'){fadeProgress+=FADE_SPEED;textAlpha=fadeProgress;if(fadeProgress>=1){textAlpha=1;fadeState='idle';if(nextText!==currentText){fadeState='out';fadeProgress=0;}}}
+}
+
+// ══════════════════════════════════════════════
+// COMPOSITE
+// ══════════════════════════════════════════════
+function buildComposite(alpha){
+  const bd=basePixels.data,td=txtPixels?txtPixels.data:null,a=Math.max(0,Math.min(1,alpha));
+  for(let i=0,p=0;i<W*H;i++,p+=4){
+    if(!td||a<0.004){compBuf[p]=bd[p];compBuf[p+1]=bd[p+1];compBuf[p+2]=bd[p+2];compBuf[p+3]=255;}
+    else{const ta=(td[p+3]/255)*a;if(ta<0.004){compBuf[p]=bd[p];compBuf[p+1]=bd[p+1];compBuf[p+2]=bd[p+2];compBuf[p+3]=255;}else{const iv=1-ta;compBuf[p]=td[p]*ta+bd[p]*iv;compBuf[p+1]=td[p+1]*ta+bd[p+1]*iv;compBuf[p+2]=td[p+2]*ta+bd[p+2]*iv;compBuf[p+3]=255;}}
+  }
+}
+
+// ══════════════════════════════════════════════
+// LAKE PHYSICS
+// ══════════════════════════════════════════════
+let cur=new Float32Array(W*H),prv=new Float32Array(W*H);
+const DAMP=0.987;
+function idx(x,y){return y*W+x;}
+function stepWaves(){for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){let i=idx(x,y);cur[i]=(prv[idx(x-1,y)]+prv[idx(x+1,y)]+prv[idx(x,y-1)]+prv[idx(x,y+1)])*0.5-cur[i];cur[i]*=DAMP;}let t=cur;cur=prv;prv=t;}
+function addRipple(x,y,str,r){r=r||Math.round(str*0.4+5);x=Math.round(x);y=Math.round(y);for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){let nx=x+dx,ny=y+dy;if(nx>0&&nx<W-1&&ny>0&&ny<H-1){let d=Math.sqrt(dx*dx+dy*dy);if(d<=r)prv[idx(nx,ny)]+=str*(1-d/r);}}}
+let windCD=2200+Math.random()*2000;
+function triggerWind(){addRipple(W*0.2+Math.random()*W*0.6,H*0.15+Math.random()*H*0.7,42+Math.random()*32,18+Math.random()*10);windCD=3500+Math.random()*4500;}
+function onLakeTextChanged(){const mx=W*0.3+Math.random()*W*0.4,my=H*0.25+Math.random()*H*0.5;for(let i=0;i<5;i++)setTimeout(()=>addRipple(mx+(Math.random()-.5)*70,my+(Math.random()-.5)*40,42+Math.random()*42),i*35);}
+const sparkles=[];
+function spawnSparkle(){if(Math.random()<0.13)sparkles.push({x:30+Math.random()*(W-60),y:15+Math.random()*(H-30),life:0,maxLife:32+Math.random()*22,sz:0.8+Math.random()*2});}
+function drawSparkles(){for(let i=sparkles.length-1;i>=0;i--){const s=sparkles[i];s.life++;const t=s.life/s.maxLife,a=(t<0.5?t*2:(1-t)*2)*0.65;const r=s.sz*Math.sin(t*Math.PI);ctx.save();ctx.globalAlpha=a;ctx.globalCompositeOperation='lighter';ctx.fillStyle='#e0f6ff';ctx.fillRect(s.x-r*0.22,s.y-r*1.3,r*0.44,r*2.6);ctx.fillRect(s.x-r*1.3,s.y-r*0.22,r*2.6,r*0.44);ctx.restore();if(s.life>=s.maxLife)sparkles.splice(i,1);}}
+
+// ══════════════════════════════════════════════
+// SKY PHYSICS
+// ══════════════════════════════════════════════
+let windT=0;const WIND_SPD=0.00042;
+function getWind(x,y,t){return{ox:Math.sin(y*0.016+t*0.8)*3.0+Math.sin(y*0.006+t*1.35)*4.8,oy:Math.cos(x*0.009+t*0.5)*1.0+Math.sin(x*0.012+t*1.1)*0.7};}
+const contrails=[];for(let i=0;i<3;i++)contrails.push({x:-100-Math.random()*400,y:14+Math.random()*H*0.28,vx:0.13+Math.random()*0.11,trail:[]});
+function drawContrails(){ctx.save();for(const c of contrails){c.x+=c.vx;c.trail.push({x:c.x,y:c.y});if(c.trail.length>480)c.trail.shift();if(c.x>W+140){c.x=-80;c.y=14+Math.random()*H*0.26;c.trail=[];}if(c.trail.length<2)continue;for(let i=1;i<c.trail.length;i++){const a=(i/c.trail.length)*0.13;ctx.strokeStyle='rgba(255,255,255,'+a+')';ctx.lineWidth=0.85;ctx.beginPath();ctx.moveTo(c.trail[i-1].x,c.trail[i-1].y);ctx.lineTo(c.trail[i].x,c.trail[i].y);ctx.stroke();}}ctx.restore();}
+
+// ══════════════════════════════════════════════
+// STONE EFFECTS
+// ══════════════════════════════════════════════
+let torchPhase=0;
+const dustP=[];for(let i=0;i<25;i++)dustP.push({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-0.5)*0.25,vy:-0.04-Math.random()*0.08,a:0.04+Math.random()*0.1,sz:0.5+Math.random()*1.2});
+function drawStoneEffects(){
+  torchPhase+=0.033;
+  // Two torches — warm flickering
+  const fi=0.10+Math.sin(torchPhase)*0.035+Math.sin(torchPhase*2.1)*0.022;
+  const tg=ctx.createRadialGradient(W*0.07,H*0.94,3,W*0.07,H*0.94,W*0.52);
+  tg.addColorStop(0,'rgba(230,130,30,'+fi+')');tg.addColorStop(0.35,'rgba(190,80,15,'+(fi*0.55)+')');tg.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=tg;ctx.fillRect(0,0,W,H);
+  const fi2=0.08+Math.sin(torchPhase*1.27+1.4)*0.028+Math.sin(torchPhase*0.8)*0.018;
+  const tg2=ctx.createRadialGradient(W*0.93,H*0.90,3,W*0.93,H*0.90,W*0.48);
+  tg2.addColorStop(0,'rgba(220,120,25,'+fi2+')');tg2.addColorStop(0.35,'rgba(180,70,10,'+(fi2*0.5)+')');tg2.addColorStop(1,'rgba(0,0,0,0)');
+  ctx.fillStyle=tg2;ctx.fillRect(0,0,W,H);
+  // dust
+  ctx.save();for(const p of dustP){p.x+=p.vx;p.y+=p.vy;if(p.y<-4)p.y=H+4;if(p.x<-4)p.x=W+4;if(p.x>W+4)p.x=-4;ctx.globalAlpha=p.a*0.5;ctx.fillStyle='rgba(210,190,160,1)';ctx.beginPath();ctx.arc(p.x,p.y,p.sz,0,Math.PI*2);ctx.fill();}ctx.restore();
+  // deep vignette
+  const vig=ctx.createRadialGradient(W/2,H/2,H*0.08,W/2,H/2,W*0.76);
+  vig.addColorStop(0,'rgba(0,0,0,0)');vig.addColorStop(1,'rgba(0,0,0,0.55)');
+  ctx.fillStyle=vig;ctx.fillRect(0,0,W,H);
+}
+
+// ══════════════════════════════════════════════
+// MAIN LOOP
+// ══════════════════════════════════════════════
+function frame(ts){
+  const dt=ts-lastTs;lastTs=ts;tickFade();
+  if(mode==='lake'){
+    windCD-=dt;if(windCD<=0)triggerWind();
+    stepWaves();spawnSparkle();
+    buildComposite(textAlpha);
+    const src=compBuf,dst=outImg.data;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      const i=idx(x,y),w=prv[i];
+      const gx=x>0&&x<W-1?(prv[idx(x+1,y)]-prv[idx(x-1,y)])*0.5:0,gy=y>0&&y<H-1?(prv[idx(x,y+1)]-prv[idx(x,y-1)])*0.5:0;
+      const sx=Math.max(0,Math.min(W-1,Math.round(x+gx*2.6))),sy=Math.max(0,Math.min(H-1,Math.round(y+gy*2.6)));
+      const di=(y*W+x)*4,si=(sy*W+sx)*4,b=Math.max(0.84,Math.min(1.18,1+w*0.013));
+      dst[di]=Math.min(255,src[si]*b);dst[di+1]=Math.min(255,src[si+1]*b);dst[di+2]=Math.min(255,src[si+2]*b);dst[di+3]=255;
+    }
+    ctx.putImageData(outImg,0,0);
+    const vig=ctx.createRadialGradient(W/2,H/2,H*0.1,W/2,H/2,W*0.73);vig.addColorStop(0,'rgba(0,0,0,0)');vig.addColorStop(1,'rgba(0,20,40,0.27)');ctx.fillStyle=vig;ctx.fillRect(0,0,W,H);
+    drawSparkles();
+  } else if(mode==='sky'){
+    windT+=dt*WIND_SPD;buildComposite(textAlpha);
+    const src=compBuf,dst=outImg.data;
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const{ox,oy}=getWind(x,y,windT);const sx=Math.max(0,Math.min(W-1,Math.round(x+ox))),sy=Math.max(0,Math.min(H-1,Math.round(y+oy)));const di=(y*W+x)*4,si=(sy*W+sx)*4;dst[di]=src[si];dst[di+1]=src[si+1];dst[di+2]=src[si+2];dst[di+3]=255;}
+    ctx.putImageData(outImg,0,0);drawContrails();
+  } else {
+    buildComposite(textAlpha);outImg.data.set(compBuf);ctx.putImageData(outImg,0,0);
+    drawStoneEffects();
+  }
+  requestAnimationFrame(frame);
+}
+
+// ══════════════════════════════════════════════
+// THEMES
+// ══════════════════════════════════════════════
+const themes={
+  lake:{'--panel-bg':'#f0f8ff','--panel-border':'#b8d8ec','--panel-accent':'#4ab8d4','--text-color':'#1a3a50','--status-color':'#7aa8bc','--input-border':'#b8d8ec','--input-bg':'#f5fbff','--input-text':'#1a3a50','--input-active':'rgba(74,184,212,0.09)','--btn-color':'#446','--btn-hover':'#e0f4f8','--btn-hover-text':'#113','--btn-active-bg':'#145f7a','--btn-active-text':'#aee4f5','--rec-bg':'#eef7fc',label:'湖面映照文字，風吹起漣漪'},
+  sky:{'--panel-bg':'#f0f5ff','--panel-border':'#c8d8ec','--panel-accent':'#5a9fd4','--text-color':'#334','--status-color':'#99a','--input-border':'#c0d0e8','--input-bg':'#f8fbff','--input-text':'#2a4a6a','--input-active':'rgba(90,159,212,0.09)','--btn-color':'#556','--btn-hover':'#e0ecf8','--btn-hover-text':'#223','--btn-active-bg':'#2a6aa0','--btn-active-text':'#d8f0ff','--rec-bg':'#f0f5ff',label:'文字化為薄雲，飄散天際'},
+  stone:{'--panel-bg':'#252018','--panel-border':'#4a3e30','--panel-accent':'#c8a060','--text-color':'#d8c8a0','--status-color':'#8a7860','--input-border':'#4a3e30','--input-bg':'#1c1810','--input-text':'#d0b870','--input-active':'rgba(200,160,96,0.14)','--btn-color':'#a09070','--btn-hover':'#38301e','--btn-hover-text':'#e0c880','--btn-active-bg':'#6a4e20','--btn-active-text':'#f0d880','--rec-bg':'#1e1a10',label:'文字永刻於石，千年不滅'}
+};
+function applyTheme(m){
+  const t=themes[m];const panel=document.getElementById('panel');
+  for(const[k,v]of Object.entries(t)){if(k.startsWith('--'))panel.style.setProperty(k,v);}
+  document.getElementById('mode-label').textContent=t.label;
+  const sel=document.getElementById('mode-select');sel.style.background=t['--input-bg'];sel.style.color=t['--text-color'];sel.style.borderColor=t['--panel-border'];
+  document.getElementById('add-line-btn').style.color=t['--panel-accent'];document.getElementById('add-line-btn').style.borderColor=t['--panel-accent'];
+  document.querySelector('#records-bar > div').style.color=t['--status-color'];
+}
+
+document.getElementById('mode-select').addEventListener('change',function(){
+  mode=this.value;currentText='';nextText='';textAlpha=0;fadeState='idle';fadeProgress=0;txtPixels=null;
+  if(mode==='lake'){cur.fill(0);prv.fill(0);windCD=2000;}
+  buildBase();applyTheme(mode);getInputs().forEach(inp=>inp.value='');statusEl.textContent=themes[mode].label;
+});
+
+// ══════════════════════════════════════════════
+// EDITOR / PLAYBACK / RECORDS
+// ══════════════════════════════════════════════
+const linesEditor=document.getElementById('lines-editor');
+let currentLineIdx=0;
+function getInputs(){return Array.from(linesEditor.querySelectorAll('.line-input'));}
+function setActiveLine(i){getInputs().forEach((inp,j)=>inp.classList.toggle('active-line',j===i));}
+function makeRow(val){
+  const row=document.createElement('div');row.className='line-row';
+  row.innerHTML='<input class="line-input" type="text" placeholder="在此書寫..." maxlength="30"/><button class="line-del">✕</button>';
+  if(val)row.querySelector('.line-input').value=val;
+  row.querySelector('.line-del').addEventListener('click',()=>{if(linesEditor.querySelectorAll('.line-row').length>1)row.remove();});
+  row.querySelector('.line-input').addEventListener('input',e=>{const i=getInputs().indexOf(e.target);if(i===currentLineIdx)requestFadeTo(e.target.value);});
+  return row;
+}
+linesEditor.querySelector('.line-input').addEventListener('input',e=>{if(getInputs().indexOf(e.target)===currentLineIdx)requestFadeTo(e.target.value);});
+linesEditor.querySelector('.line-del').addEventListener('click',()=>{if(linesEditor.querySelectorAll('.line-row').length>1)linesEditor.querySelector('.line-row').remove();});
+document.getElementById('add-line-btn').addEventListener('click',()=>{const r=makeRow('');linesEditor.appendChild(r);r.querySelector('.line-input').focus();});
+
+let playTimer=null,isPlayingLines=false;
+const btnPlay=document.getElementById('btn-play'),statusEl=document.getElementById('status');
+function stopPlay(){if(playTimer)clearTimeout(playTimer);isPlayingLines=false;btnPlay.textContent='▶ 播放';btnPlay.classList.remove('active');setActiveLine(-1);}
+function playLines(texts,onDone){stopPlay();isPlayingLines=true;btnPlay.textContent='■ 停止';btnPlay.classList.add('active');let i=0;function next(){if(i>=texts.length){stopPlay();if(onDone)onDone();return;}currentLineIdx=i;setActiveLine(i);requestFadeTo(texts[i]);statusEl.textContent='播放 '+(i+1)+'/'+texts.length+' 行';i++;playTimer=setTimeout(next,3600);}next();}
+btnPlay.addEventListener('click',()=>{if(isPlayingLines){stopPlay();statusEl.textContent='已停止';return;}const texts=getInputs().map(inp=>inp.value);if(texts.every(t=>!t.trim())){statusEl.textContent='請先輸入文字';return;}playLines(texts);});
+
+let records=[],isRecording=false,recFrames=[],recStart=0,playingRecId=null,recPlayTimer=null;
+const btnRec=document.getElementById('btn-rec'),btnSave=document.getElementById('btn-save'),recordsList=document.getElementById('records-list');
+function fmtTime(d){return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0');}
+function renderRecords(){
+  recordsList.innerHTML='';if(!records.length){recordsList.innerHTML='<div style="font-size:13px;color:#99a;padding:6px 2px;">尚無記錄</div>';return;}
+  records.forEach((rec,i)=>{
+    const div=document.createElement('div');div.className='record-item'+(playingRecId===i?' playing':'');
+    const icon={lake:'🌊',sky:'☁️',stone:'🪨'}[rec.mode]||'';
+    const preview=icon+' '+(rec.lines?rec.lines.join(' → '):(rec.text||'(空)'));
+    div.innerHTML='<span class="rec-icon">'+(rec.type==='recorded'?'▶':'📌')+'</span><span class="rec-text">'+preview+'</span><span class="rec-meta">'+fmtTime(rec.date)+'</span><button class="rec-del">✕</button>';
+    div.querySelector('.rec-del').addEventListener('click',e=>{e.stopPropagation();records.splice(i,1);renderRecords();});
+    div.addEventListener('click',e=>{if(e.target.classList.contains('rec-del'))return;
+      if(rec.mode&&rec.mode!==mode){mode=rec.mode;document.getElementById('mode-select').value=mode;currentText='';nextText='';textAlpha=0;fadeState='idle';fadeProgress=0;txtPixels=null;if(mode==='lake'){cur.fill(0);prv.fill(0);windCD=2000;}buildBase();applyTheme(mode);}
+      if(rec.type==='saved'){linesEditor.innerHTML='';(rec.lines||[rec.text||'']).forEach(t=>{linesEditor.appendChild(makeRow(t));});requestFadeTo(rec.lines?rec.lines[0]:rec.text||'');}
+      else{if(recPlayTimer)clearTimeout(recPlayTimer);playingRecId=i;renderRecords();const fs=rec.frames;let fi=0;function nx(){if(fi>=fs.length){playingRecId=null;renderRecords();return;}const f=fs[fi];fi++;requestFadeTo(f.text);recPlayTimer=setTimeout(nx,Math.max(Math.min(fi<fs.length?fs[fi].t-f.t:800,2000),30));}nx();}
+    });recordsList.appendChild(div);
+  });
+}
+btnSave.addEventListener('click',()=>{const lines=getInputs().map(inp=>inp.value);records.unshift({type:'saved',mode,lines,date:new Date()});renderRecords();btnSave.textContent='已儲存 ✓';setTimeout(()=>btnSave.textContent='儲存',1000);});
+btnRec.addEventListener('click',()=>{if(!isRecording){isRecording=true;recFrames=[];recStart=Date.now();recFrames.push({t:0,text:currentText});btnRec.textContent='■ 停止';btnRec.classList.add('active');}else{isRecording=false;btnRec.textContent='● 錄製';btnRec.classList.remove('active');records.unshift({type:'recorded',mode,text:recFrames[recFrames.length-1]?.text||'',date:new Date(),frames:[...recFrames]});renderRecords();}});
+setInterval(()=>{if(isRecording)recFrames.push({t:Date.now()-recStart,text:currentText});},80);
+document.getElementById('btn-clear').addEventListener('click',()=>{requestFadeTo('');getInputs().forEach(inp=>inp.value='');setActiveLine(-1);currentLineIdx=0;});
+
+const btnGif=document.getElementById('btn-gif'),gifProgress=document.getElementById('gif-progress');
+btnGif.addEventListener('click',()=>{
+  const texts=getInputs().map(inp=>inp.value).filter(t=>t.trim());
+  if(!texts.length){statusEl.textContent='請先輸入文字';return;}
+  btnGif.disabled=true;btnPlay.disabled=true;gifProgress.style.display='block';gifProgress.textContent='準備中...';
+  let gif;try{gif=new GIF({workers:2,quality:8,width:W,height:H,workerScript:'https://cdn.jsdelivr.net/npm/gif.js@0.2.0/dist/gif.worker.js'});}catch(e){gifProgress.textContent='GIF 錯誤';btnGif.disabled=false;btnPlay.disabled=false;return;}
+  const FPS=12,HOLD=Math.round(FPS*2.2),FADE_F=Math.round(FPS*0.7);
+  const oCv=document.createElement('canvas');oCv.width=W;oCv.height=H;const oCtx=oCv.getContext('2d');
+  const oImg=new ImageData(W,H);let gt=windT,ti=0,fc=0,totalF=texts.length*(HOLD+FADE_F*2);
+  const windStep=1000/FPS*WIND_SPD*1000;
+  const savedCur=new Float32Array(cur),savedPrv=new Float32Array(prv);cur.fill(0);prv.fill(0);
+  function renderGifFrame(text,alpha,t){
+    buildTextLayer(text);buildComposite(alpha);
+    if(mode==='lake'){stepWaves();const src=compBuf,dst=oImg.data;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=idx(x,y),w=prv[i];const gx=x>0&&x<W-1?(prv[idx(x+1,y)]-prv[idx(x-1,y)])*0.5:0,gy=y>0&&y<H-1?(prv[idx(x,y+1)]-prv[idx(x,y-1)])*0.5:0;const sx=Math.max(0,Math.min(W-1,Math.round(x+gx*2.6))),sy=Math.max(0,Math.min(H-1,Math.round(y+gy*2.6)));const di=(y*W+x)*4,si=(sy*W+sx)*4,b=Math.max(0.84,Math.min(1.18,1+w*0.013));dst[di]=Math.min(255,src[si]*b);dst[di+1]=Math.min(255,src[si+1]*b);dst[di+2]=Math.min(255,src[si+2]*b);dst[di+3]=255;}oCtx.putImageData(oImg,0,0);}
+    else if(mode==='sky'){const src=compBuf,dst=oImg.data;for(let y=0;y<H;y++)for(let x=0;x<W;x++){const{ox,oy}=getWind(x,y,t);const sx=Math.max(0,Math.min(W-1,Math.round(x+ox))),sy=Math.max(0,Math.min(H-1,Math.round(y+oy)));const di=(y*W+x)*4,si=(sy*W+sx)*4;dst[di]=src[si];dst[di+1]=src[si+1];dst[di+2]=src[si+2];dst[di+3]=255;}oCtx.putImageData(oImg,0,0);}
+    else{oImg.data.set(compBuf);oCtx.putImageData(oImg,0,0);}
+  }
+  let ti2=0;
+  function pn(){if(ti2>=texts.length){gifProgress.textContent='編碼中...';gif.render();return;}const text=texts[ti2];ti2++;if(mode==='lake')addRipple(W*0.35+Math.random()*W*0.3,H*0.3+Math.random()*H*0.4,50,17);for(let f=0;f<FADE_F;f++){renderGifFrame(text,f/FADE_F,gt);gif.addFrame(oCv,{delay:Math.round(1000/FPS),copy:true});gt+=windStep;fc++;}for(let f=0;f<HOLD;f++){if(mode==='lake'&&f===Math.round(HOLD*0.4))addRipple(W*0.2+Math.random()*W*0.6,H*0.2+Math.random()*H*0.6,36,14);renderGifFrame(text,1,gt);gif.addFrame(oCv,{delay:Math.round(1000/FPS),copy:true});gt+=windStep;fc++;}for(let f=0;f<FADE_F;f++){renderGifFrame(text,1-f/FADE_F,gt);gif.addFrame(oCv,{delay:Math.round(1000/FPS),copy:true});gt+=windStep;fc++;}gifProgress.textContent='錄製 '+fc+'/'+totalF+' 幀...';setTimeout(pn,0);}
+  gif.on('finished',blob=>{cur.set(savedCur);prv.set(savedPrv);const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=mode+'.gif';a.click();gifProgress.textContent='GIF 已下載！';setTimeout(()=>gifProgress.style.display='none',3000);btnGif.disabled=false;btnPlay.disabled=false;});
+  gif.on('progress',p=>{gifProgress.textContent='編碼 '+Math.round(p*100)+'%...';});
+  setTimeout(pn,50);
+});
+
+buildBase();buildTextLayer('');applyTheme(mode);
+triggerWind();setTimeout(triggerWind,2200);
+renderRecords();requestAnimationFrame(frame);
+setTimeout(()=>getInputs()[0]?.focus(),200);
+</script>
+</body></html>
